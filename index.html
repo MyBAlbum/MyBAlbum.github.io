@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#0d0b0a">
+<title>Álbum Vivo</title>
+<script>
+// ============ ÚNICA LINHA A MUDAR: o endereço do porteiro (Apps Script, acaba em /exec) ============
+window.PORTEIRO = 'https://script.google.com/macros/s/AKfycbzSDEFt7pqh-k09Dpj1fDElXIncVUWZDa16zAVBIa5Gae0C59TRAxDWZ2iV-wRjt7UE/exec';
+</script>
+<script type="importmap">
+{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
+  "mindar-image-three":"https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-three.prod.js"
+}}
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link id="letras" href="https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--ac:#E8A33D;--acInk:#1a1206;--ink:#F6F1E9;--bg:#0d0b0a;--esc:.92;--rb:999px;--tit:'DM Serif Display',Georgia,serif;--titW:400;--titS:1;--txt:Inter,system-ui,sans-serif;
+  --mut:color-mix(in srgb,var(--ink) 64%,var(--bg));--suave:color-mix(in srgb,var(--ink) 86%,var(--bg));--bg2:color-mix(in srgb,var(--ac) 16%,var(--bg));--glass:rgba(16,13,11,.72)}
+:root[data-brilho=nao]{--bg2:var(--bg)}
+.tit{font-family:var(--tit);font-weight:var(--titW)}
+*{box-sizing:border-box;margin:0}
+[hidden]{display:none!important}
+html,body{height:100%;background:var(--bg);color:var(--ink);font:16px/1.5 var(--txt);-webkit-font-smoothing:antialiased;overflow:hidden}
+button,input{font:inherit;color:inherit}
+.ecra{position:fixed;inset:0;display:none;flex-direction:column}
+.ecra.on{display:flex}
+.btn{appearance:none;border:0;border-radius:var(--rb);background:var(--ac);color:var(--acInk);font-weight:700;padding:15px 30px;font-size:17px;min-height:52px;cursor:pointer}
+.btn:disabled{opacity:.5}
+.btn.claro{background:color-mix(in srgb,var(--ink) 14%,transparent);color:var(--ink)}
+:focus-visible{outline:2px solid var(--ac);outline-offset:3px}
+.erro{color:#FFB4A6;font-size:14px;min-height:21px;margin-top:10px}
+.peq{font-size:13px;color:var(--mut)}
+#previaAviso{position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:20;background:rgba(0,0,0,.75);color:#fff;font-size:12px;padding:5px 12px;border-radius:99px;pointer-events:none}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@keyframes gira{to{transform:rotate(360deg)}}
+.roda{width:26px;height:26px;border-radius:50%;border:3px solid rgba(255,255,255,.2);border-top-color:var(--ac);animation:gira .9s linear infinite}
+</style>
+</head>
+<body>
+<div id="previaAviso" hidden>Pré-visualização</div>
+
+<!-- ============ CAPA + PALAVRA-PASSE ============ -->
+<style>
+#capa{background:var(--bg2) center/cover no-repeat}
+#capa::before{content:"";position:absolute;inset:0;background:linear-gradient(180deg,color-mix(in srgb,var(--bg) calc(var(--esc) * 10%),transparent) 0%,color-mix(in srgb,var(--bg) calc(var(--esc) * 30%),transparent) 40%,color-mix(in srgb,var(--bg) calc(var(--esc) * 96%),transparent) 72%,var(--bg) 100%)}
+:root[data-pos=centro] #capa::before{background:color-mix(in srgb,var(--bg) calc(var(--esc) * 72%),transparent)}
+:root[data-pos=centro] #capa .dentro{margin:auto;text-align:center}
+:root[data-pos=cima] #capa::before{background:linear-gradient(0deg,color-mix(in srgb,var(--bg) calc(var(--esc) * 10%),transparent) 0%,color-mix(in srgb,var(--bg) calc(var(--esc) * 30%),transparent) 40%,color-mix(in srgb,var(--bg) calc(var(--esc) * 96%),transparent) 72%,var(--bg) 100%)}
+:root[data-pos=cima] #capa .dentro{margin:0 auto auto;padding-top:calc(48px + env(safe-area-inset-top))}
+#capa .dentro{position:relative;margin-top:auto;padding:0 26px calc(30px + env(safe-area-inset-bottom));max-width:520px;width:100%;align-self:center}
+#capa h1{font-family:var(--tit);font-weight:var(--titW);font-size:calc(clamp(40px,11vw,60px) * var(--titS));line-height:1.04;letter-spacing:-.01em;overflow-wrap:anywhere}
+#capa .txt{color:var(--suave);white-space:pre-line;margin:12px 0 24px;font-size:16.5px}
+.campo{display:flex;gap:10px}
+.campo input{flex:1;min-width:0;background:color-mix(in srgb,var(--ink) 10%,transparent);border:1px solid color-mix(in srgb,var(--ink) 24%,transparent);border-radius:var(--rb);padding:14px 20px;font-size:17px;color:var(--ink)}
+.campo input::placeholder{color:var(--mut)}
+:root[data-pos=centro] .campo{text-align:left}
+#capaCarrega{position:absolute;inset:0;display:grid;place-items:center}
+</style>
+<section class="ecra on" id="capa" aria-label="Entrada">
+  <div id="capaCarrega"><div class="roda" aria-label="A carregar"></div></div>
+  <div class="dentro" id="capaDentro" hidden>
+    <h1 id="cTitulo">Álbum Vivo</h1>
+    <p class="txt" id="cTexto"></p>
+    <form id="fEntrar" autocomplete="off">
+      <label class="peq" for="iPalavra" style="display:block;margin:0 0 8px 6px">Palavra-passe</label>
+      <div class="campo">
+        <input id="iPalavra" type="password" autocomplete="current-password" autocapitalize="none" spellcheck="false" placeholder="por trás do envelope" required>
+        <button class="btn" id="bEntrar" type="submit">Entrar</button>
+      </div>
+      <p class="erro" id="eEntrar" role="alert"></p>
+    </form>
+  </div>
+</section>
+
+<!-- ============ MENSAGENS (desligado, prazo, cheio…) ============ -->
+<style>
+#msg{align-items:center;justify-content:center;text-align:center;padding:30px;background:radial-gradient(circle at 50% 30%,var(--bg2),var(--bg) 70%)}
+#msg h2{font-family:var(--tit);font-weight:var(--titW);font-size:calc(34px * var(--titS));line-height:1.1;margin:18px 0 10px}
+#msg p{color:var(--suave);max-width:360px;white-space:pre-line}
+.selo{width:74px;height:74px;border-radius:50%;display:grid;place-items:center;background:color-mix(in srgb,var(--ac) 16%,transparent);color:var(--ac);font-size:32px}
+</style>
+<section class="ecra" id="msg" aria-live="polite">
+  <div class="selo" id="mIcone">✦</div>
+  <h2 id="mTitulo"></h2>
+  <p id="mTexto"></p>
+  <button class="btn claro" id="mVoltar" style="margin-top:24px">Voltar ao início</button>
+</section>
+
+<!-- ============ COMEÇAR (antes da câmara) ============ -->
+<style>
+#comecar{align-items:center;justify-content:center;text-align:center;padding:30px;background:radial-gradient(circle at 50% 35%,var(--bg2),var(--bg) 70%)}
+#comecar h2{font-family:var(--tit);font-weight:var(--titW);font-size:calc(36px * var(--titS));line-height:1.1;margin:20px 0 10px}
+#comecar p{color:var(--suave);max-width:340px;margin-bottom:28px;white-space:pre-line}
+#comecar .peq{margin:14px 0 0;white-space:normal}
+.anel{width:96px;height:96px;border-radius:50%;border:2px solid var(--ac);display:grid;place-items:center}
+.anel i{width:58px;height:44px;border:3px solid var(--ac);border-radius:10px;position:relative;display:block}
+.anel i::after{content:"";position:absolute;width:16px;height:16px;border:3px solid var(--ac);border-radius:50%;left:50%;top:50%;transform:translate(-50%,-50%)}
+</style>
+<section class="ecra" id="comecar">
+  <div class="anel" aria-hidden="true"><i></i></div>
+  <h2 id="coTitulo">Pronta?</h2>
+  <p id="coTexto">Toca no botão, autoriza a câmara e aponta para uma fotografia do álbum.</p>
+  <button class="btn" id="bComecar">Abrir a câmara</button>
+  <p class="erro" id="eComecar" role="alert"></p>
+  <p class="peq" id="coPrazo"></p>
+</section>
+
+<!-- ============ CÂMARA (álbum) ============ -->
+<style>
+#cam{background:#000}
+#ar{position:absolute;inset:0;overflow:hidden}
+#ar video{object-fit:cover}
+.topo{position:absolute;top:calc(12px + env(safe-area-inset-top));left:12px;right:12px;display:flex;justify-content:space-between;gap:8px;z-index:5;pointer-events:none}
+.chip{background:var(--glass);border-radius:999px;padding:7px 13px;font-size:13px;font-weight:600;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);pointer-events:auto}
+.estado{position:absolute;left:50%;bottom:calc(28px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:5;display:flex;align-items:center;gap:10px;background:var(--glass);border-radius:999px;padding:10px 18px;font-size:14px;font-weight:600;white-space:nowrap;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.estado.ok{background:rgba(15,110,86,.85)}
+.mira{position:absolute;left:50%;top:46%;width:min(70vw,320px);aspect-ratio:4/3;transform:translate(-50%,-50%);z-index:4;pointer-events:none;transition:opacity .3s}
+.mira b{position:absolute;width:30px;height:30px;border:3px solid rgba(255,255,255,.85)}
+.mira b:nth-child(1){left:0;top:0;border-width:3px 0 0 3px;border-radius:10px 0 0 0}
+.mira b:nth-child(2){right:0;top:0;border-width:3px 3px 0 0;border-radius:0 10px 0 0}
+.mira b:nth-child(3){left:0;bottom:0;border-width:0 0 3px 3px;border-radius:0 0 0 10px}
+.mira b:nth-child(4){right:0;bottom:0;border-width:0 3px 3px 0;border-radius:0 0 10px 0}
+.barra{width:90px;height:5px;border-radius:9px;background:rgba(255,255,255,.2);overflow:hidden}
+.barra i{display:block;height:100%;width:0;background:var(--ac);transition:width .2s}
+#bSom{position:absolute;right:14px;bottom:calc(90px + env(safe-area-inset-bottom));z-index:6;width:48px;height:48px;border-radius:50%;border:0;background:var(--glass);font-size:20px}
+</style>
+<section class="ecra" id="cam" aria-label="Câmara">
+  <div id="ar"></div>
+  <div class="mira" id="mira" aria-hidden="true"><b></b><b></b><b></b><b></b></div>
+  <div class="topo"><span class="chip" id="camTitulo">Álbum Vivo</span><span class="chip" id="camTempo" hidden></span></div>
+  <button id="bSom" aria-label="Ligar o som" hidden>🔇</button>
+  <button class="btn" id="bCam" hidden style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:7">Toca para ligar a câmara</button>
+  <div class="estado" id="camEstado" role="status"><span id="camTxt">À procura de uma foto…</span></div>
+</section>
+
+<!-- ============ TRAILER (vídeo simples) ============ -->
+<style>
+#trailer{background:#000;align-items:center;justify-content:center}
+#tv{width:100%;height:100%;object-fit:contain;background:#000}
+#tCapa{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;text-align:center;padding:30px;background:radial-gradient(circle at 50% 40%,var(--bg2),var(--bg) 70%)}
+#tCapa h2{font-family:var(--tit);font-weight:var(--titW);font-size:calc(34px * var(--titS));line-height:1.1}
+.play{width:92px;height:92px;border-radius:50%;border:0;background:var(--ac);display:grid;place-items:center;cursor:pointer}
+.play::after{content:"";border-style:solid;border-width:18px 0 18px 30px;border-color:transparent transparent transparent var(--acInk);margin-left:7px}
+#tProg{display:flex;flex-direction:column;align-items:center;gap:10px}
+#tProg .barra{width:200px}
+</style>
+<section class="ecra" id="trailer" aria-label="Vídeo">
+  <video id="tv" playsinline webkit-playsinline preload="auto"></video>
+  <div id="tCapa">
+    <h2 id="tTitulo">Um vídeo para ti</h2>
+    <button class="play" id="bPlay" aria-label="Reproduzir"></button>
+    <div id="tProg" hidden><div class="barra"><i id="tBarra"></i></div><span class="peq" id="tTxt">A preparar o vídeo…</span></div>
+    <p class="erro" id="eTrailer" role="alert"></p>
+  </div>
+</section>
+
+<script>
+{
+/* =====================================================================
+   Álbum Vivo · página · 1.0
+   Tudo o que decide está no porteiro (Apps Script). Aqui só se pede,
+   se decifra o vídeo (AES-256-GCM) e se mostra.
+   ===================================================================== */
+const $ = s => document.querySelector(s);
+const ecras = ['capa', 'msg', 'comecar', 'cam', 'trailer'];
+function mostrar(id){ ecras.forEach(e => $('#' + e).classList.toggle('on', e === id)); }
+
+/* textos por omissão (o Portal pode mudá-los) */
+const T0 = {
+  titulo: 'Álbum Vivo', texto: 'As fotografias deste álbum têm vídeo. Escreve a palavra-passe para entrar.',
+  botao: 'Abrir a câmara', pronta: 'Pronta?', comecarTexto: 'Toca no botão, autoriza a câmara e aponta para uma fotografia do álbum.',
+  trailerTitulo: 'Um vídeo para ti', fimTrailer: '',
+  desligado: 'O álbum está fechado por agora.', prazo: 'O tempo para ver este álbum acabou.',
+  cheio: 'Este álbum já foi aberto noutro telemóvel.', libertado: 'Este telemóvel deixou de ter acesso.',
+  pausado: 'O teu acesso está em pausa. Fala com quem te deu o álbum.', esgotado: 'Já usaste todas as entradas deste álbum.',
+  sessaoFim: 'Esta visita terminou. Escreve outra vez a palavra-passe para voltares.'
+};
+let T = Object.assign({}, T0), OP = {};
+
+/* ---------------- aspeto (vem todo do Portal) ---------------- */
+const LETRAS = {
+  'DM Serif Display':['DM+Serif+Display', 400, 'Georgia,serif'], 'Playfair Display':['Playfair+Display:wght@500', 500, 'Georgia,serif'],
+  'Cormorant Garamond':['Cormorant+Garamond:wght@500', 500, 'Georgia,serif'], 'Fraunces':['Fraunces:wght@500', 500, 'Georgia,serif'],
+  'Dancing Script':['Dancing+Script:wght@600', 600, 'cursive'], 'Great Vibes':['Great+Vibes', 400, 'cursive'],
+  'Josefin Sans':['Josefin+Sans:wght@300;400;600;700', 300, 'system-ui,sans-serif'], 'Montserrat':['Montserrat:wght@400;600;700', 600, 'system-ui,sans-serif'],
+  'Inter':['Inter:wght@400;600;700', 700, 'system-ui,sans-serif'], 'Lato':['Lato:wght@400;700', 400, 'system-ui,sans-serif'],
+  'Nunito':['Nunito:wght@400;600;700', 400, 'system-ui,sans-serif'], 'Source Serif 4':['Source+Serif+4:wght@400;600', 400, 'Georgia,serif']
+};
+function corOk(c, d){ return /^#[0-9a-f]{6}$/i.test(c || '') ? c : d; }
+function tintaSobre(hex){ const n = parseInt(hex.slice(1), 16), r = n >> 16 & 255, g = n >> 8 & 255, b = n & 255; return (0.299 * r + 0.587 * g + 0.114 * b) > 150 ? '#141110' : '#ffffff'; }
+let TEMA = {};
+function aplicarTema(t){
+  TEMA = t || {}; const h = document.documentElement, s = h.style;
+  const bg = corOk(TEMA.fundo, '#0d0b0a'), ink = corOk(TEMA.texto, '#F6F1E9'), ac = corOk(TEMA.destaque, OP.cor || '#E8A33D');
+  s.setProperty('--bg', bg); s.setProperty('--ink', ink); s.setProperty('--ac', ac); s.setProperty('--acInk', tintaSobre(ac));
+  s.setProperty('--esc', Math.max(0, Math.min(1, TEMA.escurecer == null ? .92 : +TEMA.escurecer)));
+  s.setProperty('--rb', {reto:'6px', suave:'14px'}[TEMA.cantos] || '999px');
+  s.setProperty('--titS', {pequeno:.8, grande:1.2, enorme:1.45}[TEMA.tamanho] || 1);
+  h.dataset.pos = ['centro', 'cima'].includes(TEMA.posicao) ? TEMA.posicao : 'baixo';
+  h.dataset.brilho = TEMA.brilho === false ? 'nao' : 'sim';
+  const lt = LETRAS[TEMA.letraTitulo] || LETRAS['DM Serif Display'], lx = LETRAS[TEMA.letraTexto] || LETRAS['Inter'];
+  const nt = LETRAS[TEMA.letraTitulo] ? TEMA.letraTitulo : 'DM Serif Display', nx = LETRAS[TEMA.letraTexto] ? TEMA.letraTexto : 'Inter';
+  s.setProperty('--tit', "'" + nt + "'," + lt[2]); s.setProperty('--titW', lt[1]); s.setProperty('--txt', "'" + nx + "'," + lx[2]);
+  const href = 'https://fonts.googleapis.com/css2?family=' + lt[0] + (nx !== nt ? '&family=' + lx[0] : '') + '&display=swap';
+  if ($('#letras').href !== href) $('#letras').href = href;
+  document.querySelector('meta[name=theme-color]').content = bg;
+  h.style.colorScheme = tintaSobre(bg) === '#ffffff' ? 'dark' : 'light';
+}
+
+/* ---------------- falar com o porteiro ---------------- */
+async function pedir(corpo, tentativas){
+  tentativas = tentativas || 2;
+  for (let i = 0; i < tentativas; i++){
+    try {
+      const r = await fetch(window.PORTEIRO, {method:'POST', body:JSON.stringify(corpo), redirect:'follow'});
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return await r.json();
+    } catch(e){ if (i === tentativas - 1) throw e; await new Promise(r => setTimeout(r, 900)); }
+  }
+}
+
+/* ---------------- chave deste telemóvel (guardada em dois sítios) ---------------- */
+const KEY = 'album-vivo-tel';
+function idb(modo, valor){
+  return new Promise(res => {
+    try {
+      const o = indexedDB.open('album-vivo', 1);
+      o.onupgradeneeded = () => o.result.createObjectStore('k');
+      o.onsuccess = () => { try { const tx = o.result.transaction('k', modo === 'ler' ? 'readonly' : 'readwrite'), st = tx.objectStore('k');
+        const q = modo === 'ler' ? st.get(KEY) : st.put(valor, KEY); q.onsuccess = () => res(q.result || ''); q.onerror = () => res(''); } catch(e){ res(''); } };
+      o.onerror = () => res('');
+    } catch(e){ res(''); }
+  });
+}
+async function lerChave(){ let k = ''; try { k = localStorage.getItem(KEY) || ''; } catch(e){} return k || await idb('ler'); }
+async function guardarChave(k){ try { localStorage.setItem(KEY, k); } catch(e){} await idb('gravar', k); try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch(e){} }
+function modelo(){
+  const u = navigator.userAgent;
+  if (/iPhone/.test(u)) return 'iPhone · iOS ' + ((u.match(/OS (\d+)/) || [])[1] || '');
+  if (/iPad/.test(u)) return 'iPad';
+  const a = u.match(/Android (\d+)(?:[.\d]*)?;\s*([^;)]+)/);
+  if (a) return (a[2].replace(/Build.*$/, '').trim() || 'Android') + ' · Android ' + a[1];
+  if (/Android/.test(u)) return 'Android';
+  if (/Windows/.test(u)) return 'PC Windows'; if (/Mac OS/.test(u)) return 'Mac';
+  return 'Outro aparelho';
+}
+
+/* ---------------- decifrar ---------------- */
+function b64(s){ const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
+const VIDEOS = {};   // id → Promise<blobURL>
+function carregarVideo(id, prog){
+  if (VIDEOS[id]) return VIDEOS[id];
+  VIDEOS[id] = (async () => {
+    let total = 1, tipo = 'video/mp4', chave = null; const partes = [];
+    for (let n = 0; n < total; n++){
+      const r = await pedir({acao:'video', sessao:SES.sessao, video:id, n}, 3);
+      if (!r || !r.ok) { const e = new Error(r && r.erro || 'video'); e.codigo = r && r.erro; throw e; }
+      if (n === 0){ total = r.total; tipo = r.tipo || tipo; chave = await crypto.subtle.importKey('raw', b64(r.chave), 'AES-GCM', false, ['decrypt']); }
+      const d = b64(r.dados);
+      partes.push(await crypto.subtle.decrypt({name:'AES-GCM', iv:d.slice(0, 12)}, chave, d.slice(12)));
+      prog && prog((n + 1) / total);
+    }
+    return URL.createObjectURL(new Blob(partes, {type:tipo}));
+  })();
+  VIDEOS[id].catch(() => { delete VIDEOS[id]; });
+  return VIDEOS[id];
+}
+
+/* ---------------- som: desbloquear no primeiro toque ---------------- */
+function silencio(){
+  const n = 800, b = new ArrayBuffer(44 + n), v = new DataView(b), s = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  s(0, 'RIFF'); v.setUint32(4, 36 + n, true); s(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); s(36, 'data'); v.setUint32(40, n, true);
+  for (let i = 0; i < n; i++) v.setUint8(44 + i, 128);
+  return URL.createObjectURL(new Blob([b], {type:'audio/wav'}));
+}
+async function desbloquear(el){ try { el.muted = false; el.src = silencio(); await el.play(); el.pause(); } catch(e){} }
+
+/* ---------------- mensagens ---------------- */
+function aviso(codigo, extra){
+  const M = {
+    desligado:['☾', 'Ainda não', T.desligado],
+    prazo:['⧗', 'Acabou o tempo', T.prazo],
+    cheio:['✦', 'Já tem dona', T.cheio],
+    libertado:['✦', 'Sem acesso', T.libertado],
+    pausado:['❙❙', 'Em pausa', T.pausado],
+    esgotado:['✦', 'Já não há entradas', T.esgotado],
+    sessao:['↻', 'Entra outra vez', T.sessaoFim],
+    rede:['⌁', 'Sem ligação', 'Não consegui falar com o álbum. Confirma a internet e tenta outra vez.'],
+    camara:['◎', 'Sem câmara', extra || 'Para ver os vídeos, autoriza a câmara nas definições do browser e tenta outra vez.']
+  }[codigo] || ['✦', 'Algo correu mal', 'Tenta outra vez daqui a pouco.'];
+  $('#mIcone').textContent = M[0]; $('#mTitulo').textContent = M[1]; $('#mTexto').textContent = M[2];
+  $('#mVoltar').textContent = codigo === 'sessao' ? 'Entrar outra vez' : 'Voltar ao início';
+  if (['sessao', 'libertado', 'pausado', 'esgotado', 'prazo', 'desligado'].includes(codigo)) esquecerSessao();
+  pararTudo(); mostrar('msg');
+}
+$('#mVoltar').onclick = () => { if (PREVIA) return; location.reload(); };
+
+/* ---------------- sessão guardada (recarregar não gasta outra entrada) ---------------- */
+const SKEY = 'album-vivo-sessao';
+function guardarSessao(r){ try { localStorage.setItem(SKEY, JSON.stringify({sessao:r.sessao, ate:r.sessaoAte})); } catch(e){} }
+function lerSessao(){ try { const x = JSON.parse(localStorage.getItem(SKEY) || 'null'); return x && x.ate > Date.now() ? x : null; } catch(e){ return null; } }
+function esquecerSessao(){ try { localStorage.removeItem(SKEY); } catch(e){} }
+function abrirSessao(r){
+  SES = r; Object.assign(T, r.textos || {}); OP = r.opcoes || {};
+  aplicarTema(r.tema || TEMA);
+  return r.modo === 'trailer' ? abrirTrailer() : abrirComecar();
+}
+
+/* ---------------- 1. capa ---------------- */
+let SES = null;
+function pintarCapa(r){
+  Object.assign(T, r.textos || {}); aplicarTema(r.tema || {});
+  $('#cTitulo').textContent = T.titulo; $('#cTexto').textContent = T.texto; document.title = T.titulo;
+  $('#capa').style.backgroundImage = r.capa ? 'url("' + r.capa + '")' : '';
+}
+async function iniciar(){
+  if (PREVIA) return;
+  try { pintarCapa(await pedir({acao:'info'}, 3)); }
+  catch(e){ $('#cTexto').textContent = 'Sem ligação ao álbum. Confirma a internet.'; }
+  const guardada = lerSessao();
+  if (guardada){
+    try { const r = await pedir({acao:'retomar', sessao:guardada.sessao}, 2); if (r.ok) return abrirSessao(r); esquecerSessao(); if (r.erro !== 'sessao') return aviso(r.erro); }
+    catch(e){}
+  }
+  $('#capaCarrega').hidden = true; $('#capaDentro').hidden = false;
+}
+$('#fEntrar').addEventListener('submit', async e => {
+  e.preventDefault();
+  const p = $('#iPalavra').value.trim(); if (!p) return;
+  $('#bEntrar').disabled = true; $('#eEntrar').textContent = '';
+  try {
+    const r = await pedir({acao:'entrar', palavra:p, tel:await lerChave(), modelo:modelo()});
+    if (r.ok){
+      if (r.tel) await guardarChave(r.tel);
+      guardarSessao(r); $('#iPalavra').value = '';
+      return abrirSessao(r);
+    }
+    if (r.erro === 'palavra') $('#eEntrar').textContent = 'Não é essa.' + (r.restam && r.restam <= 2 ? ' Atenção: mais ' + r.restam + ' tentativa' + (r.restam === 1 ? '' : 's') + ' e o álbum fica bloqueado uns minutos.' : '');
+    else if (r.erro === 'bloqueado') $('#eEntrar').textContent = 'Demasiadas tentativas. Tenta outra vez às ' + new Date(r.ate).toLocaleTimeString('pt-PT', {hour:'2-digit', minute:'2-digit'}) + '.';
+    else aviso(r.erro);
+  } catch(err){ $('#eEntrar').textContent = 'Sem ligação. Confirma a internet e tenta outra vez.'; }
+  finally { $('#bEntrar').disabled = false; }
+});
+
+/* ---------------- tempo que falta ---------------- */
+let relogio = null;
+function textoFalta(ms){ const m = Math.max(0, Math.round(ms / 60000)); if (m >= 120) return Math.floor(m / 60) + ' h'; if (m >= 60) return '1 h ' + (m - 60) + ' min'; return m + ' min'; }
+function iniciarRelogio(){
+  clearInterval(relogio);
+  const passo = () => {
+    const agora = Date.now();
+    if (SES.fimPrazo && agora >= SES.fimPrazo) return aviso('prazo');
+    if (SES.sessaoAte && agora >= SES.sessaoAte) return aviso('sessao');
+    const fim = Math.min(SES.fimPrazo || Infinity, SES.sessaoAte || Infinity);
+    if (isFinite(fim) && TEMA.tempo !== false && OP.tempo !== false){ $('#camTempo').hidden = false; $('#camTempo').textContent = 'Falta ' + textoFalta(fim - agora); }
+  };
+  passo(); relogio = setInterval(passo, 15000);
+}
+
+/* ---------------- 2a. trailer ---------------- */
+function abrirTrailer(){
+  $('#tTitulo').textContent = T.trailerTitulo; mostrar('trailer');
+  if (PREVIA) return;
+  iniciarRelogio();
+  const v = $('#tv');
+  $('#bPlay').onclick = async () => {
+    await desbloquear(v);
+    $('#bPlay').hidden = true; $('#tProg').hidden = false; $('#eTrailer').textContent = '';
+    try {
+      const url = await carregarVideo(SES.trailer, f => { $('#tBarra').style.width = Math.round(f * 100) + '%'; $('#tTxt').textContent = 'A preparar o vídeo… ' + Math.round(f * 100) + '%'; });
+      v.src = url; v.controls = true; $('#tCapa').hidden = true; await v.play().catch(() => { v.controls = true; });
+    } catch(err){
+      if (['prazo', 'desligado', 'libertado', 'sessao'].includes(err.codigo)) return aviso(err.codigo);
+      $('#bPlay').hidden = false; $('#tProg').hidden = true; $('#eTrailer').textContent = 'O vídeo não carregou. Toca outra vez.';
+    }
+  };
+  v.onended = () => { $('#tCapa').hidden = false; $('#bPlay').hidden = false; $('#tProg').hidden = true; $('#tTitulo').textContent = T.fimTrailer || T.trailerTitulo; };
+}
+
+/* ---------------- 2b. álbum: câmara ---------------- */
+let AR = null, mods = null, alvosURL = null;
+function textoAcesso(){
+  const partes = [], fim = Math.min(SES.fimPrazo || Infinity, SES.sessaoAte || Infinity);
+  if (isFinite(fim) && TEMA.tempo !== false) partes.push('Podes ver até ' + new Date(fim).toLocaleString('pt-PT', {weekday:'long', hour:'2-digit', minute:'2-digit'}) + '.');
+  if (SES.limite && TEMA.entradas !== false) partes.push(SES.entradas >= SES.limite ? 'É a tua última entrada.' : 'Entrada ' + SES.entradas + ' de ' + SES.limite + '.');
+  return partes.join(' ');
+}
+function abrirComecar(){
+  $('#coTitulo').textContent = T.pronta; $('#coTexto').textContent = T.comecarTexto; $('#bComecar').textContent = T.botao;
+  $('#coPrazo').textContent = textoAcesso();
+  mostrar('comecar');
+  if (PREVIA) return;
+  // prepara já o motor e os alvos, enquanto ela lê
+  mods = mods || Promise.all([import('three'), import('mindar-image-three')]);
+  alvosURL = alvosURL || pedir({acao:'alvos', sessao:SES.sessao}, 3).then(r => { if (!r.ok){ const e = new Error(r.erro); e.codigo = r.erro; throw e; } return URL.createObjectURL(new Blob([b64(r.dados)])); });
+  mods.catch(() => {}); alvosURL.catch(() => {});
+}
+const VID = document.createElement('video');
+VID.setAttribute('playsinline', ''); VID.setAttribute('webkit-playsinline', ''); VID.loop = true; VID.crossOrigin = 'anonymous';
+VID.style.cssText = 'position:absolute;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none'; VID.setAttribute('aria-hidden', 'true'); document.body.appendChild(VID);
+let atual = null, somOk = true;
+
+$('#bComecar').onclick = async () => {
+  const b = $('#bComecar'); b.disabled = true; $('#eComecar').textContent = '';
+  await desbloquear(VID);
+  try {
+    const [THREE, {MindARThree}] = await mods;
+    const url = await alvosURL;
+    mostrar('cam'); $('#camTitulo').textContent = T.titulo;
+    AR = new MindARThree({container:$('#ar'), imageTargetSrc:url, uiLoading:'no', uiScanning:'no', uiError:'no', filterMinCF:0.0001, filterBeta:0.001});
+    const {renderer, scene, camera} = AR;
+    const tex = new THREE.VideoTexture(VID); tex.colorSpace = THREE.SRGBColorSpace;
+    const cor = new THREE.Color(getComputedStyle(document.documentElement).getPropertyValue('--ac').trim() || '#E8A33D');
+    SES.fotos.forEach(f => {
+      const ratio = f.ratio || 0.75, anc = AR.addAnchor(f.indice);
+      const plano = new THREE.Mesh(new THREE.PlaneGeometry(1, ratio), new THREE.MeshBasicMaterial({map:tex, transparent:true, opacity:0}));
+      const moldura = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(1.02, ratio + .02)), new THREE.LineBasicMaterial({color:cor}));
+      moldura.visible = false; plano.visible = false; anc.group.add(plano); anc.group.add(moldura);
+      f.plano = plano; f.moldura = moldura;
+      anc.onTargetFound = () => encontrada(f);
+      anc.onTargetLost = () => perdida(f);
+    });
+    VID.addEventListener('loadedmetadata', () => ajustar(tex));
+    await AR.start();
+    const cv = $('#ar video');
+    if (cv){ cv.muted = true; cv.setAttribute('playsinline', ''); if (cv.paused){ try { await cv.play(); } catch(e){ $('#bCam').hidden = false; $('#bCam').onclick = () => { cv.play().then(() => { $('#bCam').hidden = true; }).catch(() => {}); }; } } }
+    renderer.setAnimationLoop(() => {
+      if (atual && atual.plano.material.opacity < 1 && !VID.paused){ atual.plano.material.opacity = Math.min(1, atual.plano.material.opacity + .08); }
+      renderer.render(scene, camera);
+    });
+    iniciarRelogio();
+  } catch(err){
+    b.disabled = false;
+    if (err && ['prazo', 'desligado', 'libertado', 'sessao'].includes(err.codigo)) return aviso(err.codigo);
+    if (err && /Permission|NotAllowed|NotFound|NotReadable|Overconstrained/i.test(err.name + ' ' + err.message)) return aviso('camara');
+    mostrar('comecar'); $('#eComecar').textContent = 'Não consegui abrir a câmara (' + (err && err.message || err) + '). Tenta outra vez.';
+  }
+};
+function ajustar(tex){
+  if (!atual || !VID.videoWidth) return;
+  const va = VID.videoWidth / VID.videoHeight, fa = 1 / (atual.ratio || 0.75);
+  tex.repeat.set(1, 1); tex.offset.set(0, 0);
+  if (va > fa){ tex.repeat.x = fa / va; tex.offset.x = (1 - tex.repeat.x) / 2; } else { tex.repeat.y = va / fa; tex.offset.y = (1 - tex.repeat.y) / 2; }
+}
+function estado(txt, ok, prog){
+  const e = $('#camEstado'); e.classList.toggle('ok', !!ok);
+  e.innerHTML = prog == null ? '' : '<span class="barra"><i style="width:' + Math.round(prog * 100) + '%"></i></span>';
+  const s = document.createElement('span'); s.textContent = txt; e.appendChild(s);
+}
+async function encontrada(f){
+  atual = f; $('#mira').style.opacity = 0;
+  if (TEMA.moldura !== false && OP.moldura !== false) f.moldura.visible = true;
+  estado(f.titulo ? f.titulo : 'Foto reconhecida', true);
+  try {
+    const url = await carregarVideo(f.video, p => { if (atual === f) estado('A preparar o vídeo…', true, p); });
+    if (atual !== f) return;
+    if (VID.dataset.v !== f.video){ VID.src = url; VID.dataset.v = f.video; f.plano.material.opacity = 0; }
+    f.plano.visible = true; f.moldura.visible = false;
+    try { await VID.play(); } catch(e){ VID.muted = true; somOk = false; $('#bSom').hidden = false; await VID.play().catch(() => {}); }
+    estado(f.titulo || 'A tocar', true);
+  } catch(err){
+    if (['prazo', 'desligado', 'libertado', 'sessao'].includes(err.codigo)) return aviso(err.codigo);
+    if (atual === f) estado('Este vídeo não carregou. Aponta outra vez.', false);
+  }
+}
+function perdida(f){
+  if (atual !== f) return;
+  VID.pause(); f.plano.visible = false; f.moldura.visible = false; atual = null;
+  $('#mira').style.opacity = 1; estado('À procura de uma foto…', false);
+}
+$('#bSom').onclick = () => { VID.muted = false; VID.play().catch(() => {}); $('#bSom').hidden = true; somOk = true; };
+function pararTudo(){ clearInterval(relogio); try { VID.pause(); } catch(e){} try { AR && AR.stop(); AR = null; } catch(e){} }
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden){ try { VID.pause(); } catch(e){} return; }
+  const cv = $('#ar video'); if (cv && cv.paused) cv.play().catch(() => { $('#bCam').hidden = false; });
+  if (atual && VID.paused) VID.play().catch(() => {});
+});
+
+/* ---------------- pré-visualização para o Portal ---------------- */
+function previa(d){
+  if (d.textos) T = Object.assign({}, T0, d.textos);
+  pintarCapa({textos:d.textos || {}, tema:d.tema || {}, capa:d.capa || ''});
+  $('#capaCarrega').hidden = true; $('#capaDentro').hidden = false;
+  const agora = Date.now();
+  SES = {fimPrazo:agora + 24 * 3600e3 - 60000, sessaoAte:d.sessaoMin ? agora + d.sessaoMin * 60000 : agora + 24 * 3600e3 - 60000, limite:d.limite || 0, entradas:d.limite ? 1 : 0};
+  const e = d.ecra || 'capa';
+  if (e === 'capa') mostrar('capa');
+  else if (e === 'comecar') abrirComecar();
+  else if (e === 'trailer') abrirTrailer();
+  else aviso(e.replace('msg-', ''));
+}
+const PREVIA = window.PORTEIRO === 'previa';
+if (PREVIA){
+  $('#previaAviso').hidden = false;
+  addEventListener('message', ev => { if (ev.data && ev.data.previa) previa(ev.data.previa); });
+  $('#fEntrar').addEventListener('submit', e => { e.stopImmediatePropagation(); e.preventDefault(); }, true);
+  ['#bComecar', '#bPlay'].forEach(s => $(s).addEventListener('click', e => e.stopImmediatePropagation(), true));
+  parent.postMessage({previaPronta:true}, '*');
+}
+iniciar();
+}
+</script>
+</body>
+</html>
