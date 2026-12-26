@@ -8,7 +8,7 @@
 <title>Álbum Vivo</title>
 <script>
 // ============ ÚNICA LINHA A MUDAR: o endereço do porteiro (Apps Script, acaba em /exec) ============
-window.PORTEIRO = 'https://script.google.com/macros/s/AKfycbzSDEFt7pqh-k09Dpj1fDElXIncVUWZDa16zAVBIa5Gae0C59TRAxDWZ2iV-wRjt7UE/exec';
+window.PORTEIRO = 'https://script.google.com/macros/s/COLA_AQUI_O_ID/exec';
 </script>
 <script type="importmap">
 {"imports":{
@@ -110,6 +110,7 @@ button,input{font:inherit;color:inherit}
   <button class="btn" id="bComecar">Abrir a câmara</button>
   <p class="erro" id="eComecar" role="alert"></p>
   <p class="peq" id="coPrazo"></p>
+  <p class="peq" id="coVideos" hidden></p>
 </section>
 
 <!-- ============ CÂMARA (álbum) ============ -->
@@ -231,8 +232,8 @@ const KEY = 'album-vivo-tel';
 function idb(modo, valor){
   return new Promise(res => {
     try {
-      const o = indexedDB.open('album-vivo', 1);
-      o.onupgradeneeded = () => o.result.createObjectStore('k');
+      const o = indexedDB.open('album-vivo', 2);
+      o.onupgradeneeded = () => { const db = o.result; if (!db.objectStoreNames.contains('k')) db.createObjectStore('k'); if (!db.objectStoreNames.contains('v')) db.createObjectStore('v'); };
       o.onsuccess = () => { try { const tx = o.result.transaction('k', modo === 'ler' ? 'readonly' : 'readwrite'), st = tx.objectStore('k');
         const q = modo === 'ler' ? st.get(KEY) : st.put(valor, KEY); q.onsuccess = () => res(q.result || ''); q.onerror = () => res(''); } catch(e){ res(''); } };
       o.onerror = () => res('');
@@ -254,23 +255,142 @@ function modelo(){
 
 /* ---------------- decifrar ---------------- */
 function b64(s){ const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
-const VIDEOS = {};   // id → Promise<blobURL>
-function carregarVideo(id, prog){
-  if (VIDEOS[id]) return VIDEOS[id];
-  VIDEOS[id] = (async () => {
-    let total = 1, tipo = 'video/mp4', chave = null; const partes = [];
-    for (let n = 0; n < total; n++){
-      const r = await pedir({acao:'video', sessao:SES.sessao, video:id, n}, 3);
-      if (!r || !r.ok) { const e = new Error(r && r.erro || 'video'); e.codigo = r && r.erro; throw e; }
-      if (n === 0){ total = r.total; tipo = r.tipo || tipo; chave = await crypto.subtle.importKey('raw', b64(r.chave), 'AES-GCM', false, ['decrypt']); }
-      const d = b64(r.dados);
-      partes.push(await crypto.subtle.decrypt({name:'AES-GCM', iv:d.slice(0, 12)}, chave, d.slice(12)));
-      prog && prog((n + 1) / total);
+/* ---------------- vídeos: descarregar antes de ela apontar ----------------
+   Porteiro 1.2: logo depois de entrar, pede as chaves de todos os vídeos e
+   começa a descarregá-los em segundo plano, 3 pedidos de cada vez, pela ordem
+   do álbum. A foto para onde ela aponta passa sempre para a frente da fila.
+   Os pedaços ficam guardados no telemóvel SÓ CIFRADOS (IndexedDB): a chave
+   nunca é guardada, vem do porteiro em cada visita. Da 2.ª vez, abre logo.
+   Porteiro 1.1: funciona como antes (descarrega quando ela aponta), mas
+   já 3 pedaços de cada vez. */
+const VIDEOS = {};          // id → {p:Promise<url>, url, prio, feitos, total, bytes, usado, ouv:Set}
+let CHAVES = null;          // id → {chave, total, tipo, tamanho}  (só em memória)
+let PREVIO = false;         // porteiro ≥ 1.2: pode descarregar antes
+const PARALELO = 3, TETO = 160 * 1048576;
+let BD = null;
+function bd(){
+  if (BD) return BD;
+  BD = new Promise(res => { try { const o = indexedDB.open('album-vivo', 2);
+    o.onupgradeneeded = () => { const db = o.result; if (!db.objectStoreNames.contains('k')) db.createObjectStore('k'); if (!db.objectStoreNames.contains('v')) db.createObjectStore('v'); };
+    o.onsuccess = () => res(o.result); o.onerror = () => res(null); o.onblocked = () => res(null); } catch(e){ res(null); } });
+  return BD;
+}
+async function cache(modo, chave, valor){
+  const db = await bd(); if (!db) return null;
+  return new Promise(res => { try {
+    const tx = db.transaction('v', modo === 'ler' || modo === 'chaves' ? 'readonly' : 'readwrite'), st = tx.objectStore('v');
+    const q = modo === 'ler' ? st.get(chave) : modo === 'gravar' ? st.put(valor, chave) : modo === 'chaves' ? st.getAllKeys() : st.delete(chave);
+    q.onsuccess = () => res(q.result == null ? null : q.result); q.onerror = () => res(null);
+  } catch(e){ res(null); } });
+}
+// apaga do telemóvel os vídeos que já não estão publicados
+async function limparCache(ids){ const ks = await cache('chaves') || []; ks.forEach(k => { if (!ids.includes(String(k).split(':')[0])) cache('apagar', k); }); }
+
+// fila: no máximo 3 pedidos ao porteiro ao mesmo tempo; a prioridade decide quem vai primeiro
+const FILA = []; let ativos = 0, seq = 0;
+function naFila(id, fn){ return new Promise((res, rej) => { FILA.push({id, fn, res, rej, o:++seq}); correr(); }); }
+function correr(){
+  while (ativos < PARALELO && FILA.length){
+    FILA.sort((a, b) => ((VIDEOS[b.id] || {}).prio || 0) - ((VIDEOS[a.id] || {}).prio || 0) || a.o - b.o);
+    const t = FILA.shift(); ativos++;
+    t.fn().then(t.res, t.rej).finally(() => { ativos--; correr(); });
+  }
+}
+function erroDe(r){ const e = new Error(r && r.erro || 'video'); e.codigo = r && r.erro; return e; }
+async function pedaco(id, n, v){
+  let d = await cache('ler', id + ':' + n);
+  if (d && !(d instanceof Uint8Array)) d = new Uint8Array(d);
+  if (!d){
+    const r = await naFila(id, () => pedir({acao:'video', sessao:SES.sessao, video:id, n, pre:PREVIO}, 3));
+    if (!r || !r.ok) throw erroDe(r);
+    if (n === 0 && !v.meta) v.meta = {chave:r.chave, total:r.total, tipo:r.tipo};
+    d = b64(r.dados); cache('gravar', id + ':' + n, d);
+  }
+  v.feitos++; v.ouv.forEach(f => { try { f(v.feitos / (v.total || 1)); } catch(e){} });
+  return d;
+}
+function vid(id){ return VIDEOS[id] || (VIDEOS[id] = {id, prio:0, feitos:0, total:0, bytes:0, usado:0, ouv:new Set()}); }
+// só descarrega (fica cifrado no telemóvel), sem decifrar: para o que está longe na fila
+async function guardarSo(id){
+  const v = vid(id), m = CHAVES && CHAVES[id]; if (!m || v.p) return;
+  for (let n = 0; n < m.total; n++){
+    if (await cache('ler', id + ':' + n)) continue;
+    const r = await naFila(id, () => pedir({acao:'video', sessao:SES.sessao, video:id, n, pre:true}, 3));
+    if (!r || !r.ok) return; await cache('gravar', id + ':' + n, b64(r.dados));
+  }
+}
+function carregarVideo(id, prog, prio){
+  const v = vid(id);
+  if (prio && prio > v.prio){ v.prio = prio; correr(); }
+  if (prog) v.ouv.add(prog);
+  v.usado = Date.now();
+  if (!v.p){
+    v.feitos = 0;
+    v.p = (async () => {
+      v.meta = CHAVES && CHAVES[id] ? CHAVES[id] : null;
+      let d0 = null;
+      if (!v.meta) d0 = await pedaco(id, 0, v);           // porteiro 1.1: a chave vem com o 1.º pedaço
+      v.total = v.meta.total;
+      const chave = await crypto.subtle.importKey('raw', b64(v.meta.chave), 'AES-GCM', false, ['decrypt']);
+      const partes = await Promise.all(Array.from({length:v.total}, async (_, n) => {
+        const d = n === 0 && d0 ? d0 : await pedaco(id, n, v);
+        return crypto.subtle.decrypt({name:'AES-GCM', iv:d.slice(0, 12)}, chave, d.slice(12));
+      }));
+      const blob = new Blob(partes, {type:v.meta.tipo || 'video/mp4'});
+      v.bytes = blob.size; v.url = URL.createObjectURL(blob); aliviar(id);
+      return v.url;
+    })();
+    v.p.catch(() => { v.p = null; v.url = null; });
+  } else if (prog && v.total) prog(v.feitos / v.total);
+  const p = v.p; p.finally(() => prog && v.ouv.delete(prog)).catch(() => {});
+  return p;
+}
+// não deixa os vídeos já decifrados passarem de ~160 MB de memória (o resto fica cifrado no telemóvel)
+function aliviar(novo){
+  const prontos = Object.values(VIDEOS).filter(v => v.url);
+  let total = prontos.reduce((s, v) => s + v.bytes, 0);
+  prontos.sort((a, b) => a.usado - b.usado);
+  for (const v of prontos){
+    if (total <= TETO) break;
+    if (v.id === novo || v.id === VID.dataset.v) continue;
+    URL.revokeObjectURL(v.url); total -= v.bytes; v.url = null; v.p = null; v.bytes = 0;
+  }
+}
+// logo depois de entrar: chaves → descarregar tudo pela ordem do álbum
+let descargas = null;
+function comecarDescargas(ids){
+  if (descargas || PREVIA) return descargas;
+  descargas = (async () => {
+    try {
+      const r = await pedir({acao:'chaves', sessao:SES.sessao}, 2);
+      if (!r || !r.ok) { if (r && ['prazo', 'desligado', 'libertado', 'sessao', 'pausado', 'esgotado'].includes(r.erro)) return; return; }  // porteiro 1.1 não conhece 'chaves'
+      CHAVES = r.videos || {}; PREVIO = true;
+    } catch(e){ return; }
+    limparCache(Object.keys(CHAVES));
+    let memoria = 0;
+    for (const id of ids){
+      if (!CHAVES[id]) continue;
+      const tam = CHAVES[id].tamanho || 0;
+      if (memoria + tam <= TETO * 0.6){ memoria += tam; carregarVideo(id).catch(() => {}); }
+      else guardarSo(id).catch(() => {});
     }
-    return URL.createObjectURL(new Blob(partes, {type:tipo}));
   })();
-  VIDEOS[id].catch(() => { delete VIDEOS[id]; });
-  return VIDEOS[id];
+  return descargas;
+}
+function progressoDescargas(){
+  if (!CHAVES) return null;
+  const ids = Object.keys(CHAVES), prontos = ids.filter(id => VIDEOS[id] && VIDEOS[id].url).length;
+  return {prontos, total:ids.length};
+}
+// "Viu…" no registo do Portal só quando o vídeo toca mesmo
+const VISTOS = new Set();
+function marcarVisto(id){
+  if (!PREVIO || VISTOS.has(id)) return; VISTOS.add(id);
+  pedir({acao:'visto', sessao:SES.sessao, video:id}, 2).then(r => { if (r && !r.ok && ['prazo', 'desligado', 'libertado', 'sessao', 'pausado'].includes(r.erro)) aviso(r.erro); }).catch(() => {});
+}
+function avisarSemImagem(id){
+  if (!PREVIO) return;
+  pedir({acao:'visto', sessao:SES.sessao, video:id, problema:'imagem', modelo:modelo()}, 1).catch(() => {});
 }
 
 /* ---------------- som: desbloquear no primeiro toque ---------------- */
@@ -370,13 +490,15 @@ function abrirTrailer(){
   $('#tTitulo').textContent = T.trailerTitulo; mostrar('trailer');
   if (PREVIA) return;
   iniciarRelogio();
+  comecarDescargas([SES.trailer]).then(() => { if (SES.trailer) carregarVideo(SES.trailer).catch(() => {}); });
   const v = $('#tv');
   $('#bPlay').onclick = async () => {
     await desbloquear(v);
     $('#bPlay').hidden = true; $('#tProg').hidden = false; $('#eTrailer').textContent = '';
     try {
-      const url = await carregarVideo(SES.trailer, f => { $('#tBarra').style.width = Math.round(f * 100) + '%'; $('#tTxt').textContent = 'A preparar o vídeo… ' + Math.round(f * 100) + '%'; });
+      const url = await carregarVideo(SES.trailer, f => { $('#tBarra').style.width = Math.round(f * 100) + '%'; $('#tTxt').textContent = 'A preparar o vídeo… ' + Math.round(f * 100) + '%'; }, 100);
       v.src = url; v.controls = true; $('#tCapa').hidden = true; await v.play().catch(() => { v.controls = true; });
+      marcarVisto(SES.trailer);
     } catch(err){
       if (['prazo', 'desligado', 'libertado', 'sessao'].includes(err.codigo)) return aviso(err.codigo);
       $('#bPlay').hidden = false; $('#tProg').hidden = true; $('#eTrailer').textContent = 'O vídeo não carregou. Toca outra vez.';
@@ -402,6 +524,15 @@ function abrirComecar(){
   mods = mods || Promise.all([import('three'), import('mindar-image-three')]);
   alvosURL = alvosURL || pedir({acao:'alvos', sessao:SES.sessao}, 3).then(r => { if (!r.ok){ const e = new Error(r.erro); e.codigo = r.erro; throw e; } return URL.createObjectURL(new Blob([b64(r.dados)])); });
   mods.catch(() => {}); alvosURL.catch(() => {});
+  // depois dos alvos (a câmara precisa deles primeiro), descarrega os vídeos pela ordem do álbum
+  const ordem = (SES.fotos || []).map(f => f.video).filter(Boolean);
+  alvosURL.catch(() => {}).finally(() => comecarDescargas(ordem));
+  clearInterval(abrirComecar.t);
+  abrirComecar.t = setInterval(() => {
+    const p = progressoDescargas(), e = $('#coVideos'); if (!p || !p.total) return;
+    e.hidden = false; e.textContent = p.prontos >= p.total ? 'Vídeos prontos.' : 'A preparar os vídeos… ' + p.prontos + ' de ' + p.total;
+    if (p.prontos >= p.total || $('#comecar').hidden) clearInterval(abrirComecar.t);
+  }, 700);
 }
 const VID = document.createElement('video');
 VID.setAttribute('playsinline', ''); VID.setAttribute('webkit-playsinline', ''); VID.loop = true; VID.crossOrigin = 'anonymous';
@@ -455,22 +586,38 @@ function estado(txt, ok, prog){
   e.innerHTML = prog == null ? '' : '<span class="barra"><i style="width:' + Math.round(prog * 100) + '%"></i></span>';
   const s = document.createElement('span'); s.textContent = txt; e.appendChild(s);
 }
+let prioSeq = 100;
 async function encontrada(f){
   atual = f; $('#mira').style.opacity = 0;
   if (TEMA.moldura !== false && OP.moldura !== false) f.moldura.visible = true;
   estado(f.titulo ? f.titulo : 'Foto reconhecida', true);
   try {
-    const url = await carregarVideo(f.video, p => { if (atual === f) estado('A preparar o vídeo…', true, p); });
+    const url = await carregarVideo(f.video, p => { if (atual === f) estado('A preparar o vídeo…', true, p); }, ++prioSeq);
     if (atual !== f) return;
     if (VID.dataset.v !== f.video){ VID.src = url; VID.dataset.v = f.video; f.plano.material.opacity = 0; }
     f.plano.visible = true; f.moldura.visible = false;
     try { await VID.play(); } catch(e){ VID.muted = true; somOk = false; $('#bSom').hidden = false; await VID.play().catch(() => {}); }
     estado(f.titulo || 'A tocar', true);
+    marcarVisto(f.video); verImagem(f);
   } catch(err){
     if (['prazo', 'desligado', 'libertado', 'sessao'].includes(err.codigo)) return aviso(err.codigo);
     if (atual === f) estado('Este vídeo não carregou. Aponta outra vez.', false);
   }
 }
+// som sem imagem = o telemóvel não sabe ler o formato do vídeo (ex.: HEVC de iPhone num Android)
+function verImagem(f){
+  const id = f.video, t0 = VID.currentTime; let quadros = 0;
+  if (VID.requestVideoFrameCallback){ const conta = () => { quadros++; if (quadros < 3 && VID.dataset.v === id) VID.requestVideoFrameCallback(conta); }; VID.requestVideoFrameCallback(conta); }
+  setTimeout(() => {
+    if (atual !== f || VID.dataset.v !== id || VID.paused) return;
+    const andou = VID.currentTime - t0 > 1;
+    if (andou && (!VID.videoWidth || (VID.requestVideoFrameCallback && !quadros))){
+      estado('Este vídeo não abre neste telemóvel (só o som). Diz ao Bruno.', false);
+      avisarSemImagem(id);
+    }
+  }, 2600);
+}
+VID.addEventListener('error', () => { if (atual) estado('Este vídeo não abre neste telemóvel. Diz ao Bruno.', false); });
 function perdida(f){
   if (atual !== f) return;
   VID.pause(); f.plano.visible = false; f.moldura.visible = false; atual = null;
@@ -505,6 +652,7 @@ if (PREVIA){
   ['#bComecar', '#bPlay'].forEach(s => $(s).addEventListener('click', e => e.stopImmediatePropagation(), true));
   parent.postMessage({previaPronta:true}, '*');
 }
+if (location.hash === '#teste') window.AV = {encontrada, perdida, atual:() => atual, ses:() => SES};   // só para testes
 iniciar();
 }
 </script>
